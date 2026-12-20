@@ -38,7 +38,7 @@ all agree on them.
 | **Images** | official ones only, pinned by digest; Bitcoin Core built from its release tarball, its SHA-256 the one 14 builders signed |
 | **Network** | the nodes have no route out of the machine; only rpc-mesh and the index API are published, on 127.0.0.1 |
 | **Secrets** | none in the repo: bitcoind makes a fresh RPC cookie each start (Compose), or a Secret is generated at deploy time (Kubernetes) |
-| **Tested by** | 77 tests, a CI job that runs the whole stack and the demo, and a CI job that runs it on a kind cluster |
+| **Tested by** | 78 tests, a CI job that runs the whole stack and the demo, and a CI job that runs it on a kind cluster |
 
 ## Quick start
 
@@ -115,8 +115,12 @@ registry-lab with two local chains added (geth's dev chain, ID 1337, and this
 validator's genesis), asks every node registry-lab's identity checks
 (`getblockhash 0` and `getblockchaininfo.chain` for Bitcoin, `eth_chainId` for
 geth, `getGenesisHash` for Solana), and stops everything if one answers wrong.
-Then it writes the configs for rpc-mesh and indexer-lab with the same checks
-inline, so both keep asking them every time they reconnect.
+Then it exports that registry exactly as `registry-lab export` does, to
+`chains.json`, reads it back the way rpc-mesh will, and stops unless rpc-mesh
+derives the very same checks from it. rpc-mesh's config only points at that
+bundle (`"registry": "/state/chains.json"`) and lists endpoints; indexer-lab
+gets the geth chain inline. Both keep asking the checks every time they
+reconnect.
 
 A test validator makes a new genesis for every new ledger, so its hash cannot
 be known in advance. The first bootstrap records it (trust on first use); every
@@ -170,14 +174,14 @@ writes what it sent and what it found.
 | [rpc-mesh](https://github.com/simomistralii/rpc-mesh) | the one door to every node: identity re-checks, health, circuit breaker, the single-shot send path; `GET /health` is the stack's health page |
 | [indexer-lab](https://github.com/simomistralii/indexer-lab) | indexes geth through the mesh from block 1, checking every block against its hashes; its API serves the address histories the demo reads |
 
-Two things turned up while wiring them together, and both are handled here:
+Two things turned up while wiring them together, and both are fixed upstream:
 
-* rpc-mesh's `registry` bundle loader reads `genesis_hash` and
-  `identity_checks`, but registry-lab's `export` writes `genesis.hash` and no
-  checks, so a Solana chain loaded that way had no identity check at all. The
-  bootstrap therefore writes each chain *inline* in the mesh config, checks
-  included, straight from registry-lab's `identity_checks()`. A later PR to
-  either lab could make the two formats meet.
+* rpc-mesh used to drop the genesis hash and the Bitcoin network name from a
+  `registry-lab export` bundle, so Bitcoin and Solana chains loaded that way had
+  no identity check. It now reads them
+  ([rpc-mesh#3](https://github.com/simomistralii/rpc-mesh/pull/3)), and the
+  mesh here takes its chains from that bundle; indexer-lab pins the same rpc-mesh
+  ([indexer-lab#7](https://github.com/simomistralii/indexer-lab/pull/7)).
 * indexer-lab's API answered only to `localhost`, so other containers could not
   reach it by name. It now has `serve --allow-host`
   ([indexer-lab#1](https://github.com/simomistralii/indexer-lab/pull/1)).
