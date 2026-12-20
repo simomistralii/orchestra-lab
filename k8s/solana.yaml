@@ -21,6 +21,8 @@ spec:
       labels: { app: solana }
     spec:
       automountServiceAccountToken: false
+      # Service-link variables would name GETH_PORT=tcp://...; geth reads GETH_* as flags.
+      enableServiceLinks: false
       containers:
         - name: solana
           image: anzaxyz/agave:v3.1.14@sha256:79009453984ae55192f630622980de07fe4e444bc443cb4c7e29d6ac4fb1fdb8

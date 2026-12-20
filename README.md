@@ -38,7 +38,7 @@ all agree on them.
 | **Images** | official ones only, pinned by digest; Bitcoin Core built from its release tarball, its SHA-256 the one 14 builders signed |
 | **Network** | the nodes have no route out of the machine; only rpc-mesh and the index API are published, on 127.0.0.1 |
 | **Secrets** | none in the repo: bitcoind makes a fresh RPC cookie each start (Compose), or a Secret is generated at deploy time (Kubernetes) |
-| **Tested by** | 76 tests, a CI job that runs the whole stack and the demo, and a CI job that runs it on a kind cluster |
+| **Tested by** | 77 tests, a CI job that runs the whole stack and the demo, and a CI job that runs it on a kind cluster |
 
 ## Quick start
 
@@ -234,6 +234,10 @@ What differs from Compose, and why:
   ([`docker/agave/seccomp.json`](docker/agave/seccomp.json)). A custom profile
   in Kubernetes has to be a file on every node, so there the validator's
   container alone runs `Unconfined`.
+* **No service links.** Kubernetes would hand every pod a `GETH_PORT=tcp://…`
+  variable for the geth Service, and geth reads `GETH_*` variables as flags, so
+  it refused to start; every pod sets `enableServiceLinks: false`, and the lint
+  checks it.
 * **Local-only** is a NetworkPolicy (in and out only within the namespace, plus
   cluster DNS), which needs a network plugin that enforces NetworkPolicy. All
   Services are ClusterIP.

@@ -22,6 +22,8 @@ spec:
       labels: { app: indexer }
     spec:
       automountServiceAccountToken: false
+      # Service-link variables would name GETH_PORT=tcp://...; geth reads GETH_* as flags.
+      enableServiceLinks: false
       securityContext:
         runAsNonRoot: true
         runAsUser: 10002

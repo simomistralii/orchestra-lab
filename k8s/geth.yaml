@@ -21,6 +21,8 @@ spec:
       labels: { app: geth }
     spec:
       automountServiceAccountToken: false
+      # Service-link variables would name GETH_PORT=tcp://...; geth reads GETH_* as flags.
+      enableServiceLinks: false
       securityContext:
         seccompProfile: { type: RuntimeDefault }
       containers:

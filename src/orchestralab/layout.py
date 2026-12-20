@@ -185,6 +185,8 @@ class Layout:
                 yield f"k8s:{name}: no Secret is committed; `orchestra-lab k8s-secret` makes one at deploy time"
         for workload, pod, container in self.k8s_containers():
             where = f"k8s:{workload}/{container['name']}"
+            if pod.get("enableServiceLinks") is not False:
+                yield f"{where}: set enableServiceLinks: false (geth reads GETH_PORT=tcp://... as a flag)"
             if pod.get("hostNetwork") or pod.get("hostPID"):
                 yield f"{where}: no host networking"
             if any("hostPath" in v for v in pod.get("volumes", [])):

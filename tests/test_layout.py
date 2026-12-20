@@ -114,6 +114,11 @@ def test_k8s_and_compose_node_flags_differing_is_caught(copy: Path) -> None:
     assert "k8s:geth: flags differ from compose.yaml" in problems(copy)
 
 
+def test_service_links_left_on_are_caught(copy: Path) -> None:
+    edit_k8s(copy, "geth.yaml", lambda docs: docs[1]["spec"]["template"]["spec"].pop("enableServiceLinks"))
+    assert "k8s:geth/geth: set enableServiceLinks: false" in problems(copy)
+
+
 def test_no_networkpolicy_is_caught(copy: Path) -> None:
     (copy / "k8s" / "networkpolicy.yaml").unlink()
     assert "a NetworkPolicy must keep the namespace local-only" in problems(copy)
