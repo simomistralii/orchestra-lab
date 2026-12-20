@@ -1,0 +1,204 @@
+# orchestra-lab: every node, the mesh and the indexer, with one command.
+#
+#   docker compose up -d --build --wait      # nodes, bootstrap, mesh, indexer
+#   docker compose run --rm demo             # seed transactions, check everyone saw them
+#
+# The nodes sit on the "chain" network, which has no route out of this machine.
+# Only rpc-mesh and indexer-lab's API are published, and only on 127.0.0.1.
+# No password is written here: bitcoind makes a fresh RPC cookie on every start,
+# in a volume only the bootstrap and the mesh mount.
+
+name: orchestra-lab
+
+x-tools: &tools
+  image: orchestra-lab/tools:0.1.0
+  build:
+    context: .
+    dockerfile: docker/tools/Dockerfile
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  networks: [chain]
+
+services:
+  bitcoind:
+    image: orchestra-lab/bitcoind:32.1
+    build:
+      context: docker/bitcoind
+    command:
+      - -regtest
+      - -server
+      - -txindex
+      - -fallbackfee=0.0002
+      - -datadir=/data
+      - -rpcbind=0.0.0.0
+      - -rpcallowip=10.89.0.0/24
+      - -rpccookiefile=/btc-cookie/.cookie
+      - -rpccookieperms=all
+      - -listen=0
+      - -connect=0
+      - -dnsseed=0
+      - -printtoconsole
+    volumes:
+      - bitcoin-data:/data
+      - btc-cookie:/btc-cookie
+    networks: [chain]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "bitcoin-cli", "-regtest", "-rpccookiefile=/btc-cookie/.cookie", "getblockchaininfo"]
+      interval: 2s
+      timeout: 5s
+      retries: 60
+
+  geth:
+    image: ethereum/client-go:v1.17.11@sha256:737481a9112bf727fb90956f008ffc8d2e014cd27e436b2561b1d77815f358b1
+    command:
+      - --dev
+      - --dev.period=1
+      - --datadir=/data
+      # archive: indexer-lab traces every block, also ones older than geth's
+      # 128-block window when it starts late or catches up after a restart.
+      - --gcmode=archive
+      - --http
+      - --http.addr=0.0.0.0
+      - --http.port=8545
+      - --http.api=eth,net,web3,debug,txpool
+      - --http.vhosts=geth,localhost
+      - --nodiscover
+      - --maxpeers=0
+    volumes:
+      - geth-data:/data
+    networks: [chain]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test:
+        - CMD
+        - wget
+        - -qO-
+        - "--header=Content-Type: application/json"
+        - '--post-data={"jsonrpc":"2.0","id":1,"method":"eth_chainId","params":[]}'
+        - http://localhost:8545
+      interval: 2s
+      timeout: 5s
+      retries: 60
+
+  solana:
+    image: anzaxyz/agave:v3.1.14@sha256:79009453984ae55192f630622980de07fe4e444bc443cb4c7e29d6ac4fb1fdb8
+    # The validator refuses 0.0.0.0, so it binds to this container's address.
+    entrypoint:
+      - bash
+      - -c
+      - exec solana-test-validator --ledger /ledger --bind-address "$$(hostname -i)" --rpc-port 8899 --quiet
+    volumes:
+      - solana-ledger:/ledger
+    networks: [chain]
+    # Agave needs io_uring, which Docker's default seccomp profile blocks. This
+    # profile is Docker's default plus the three io_uring calls, nothing else.
+    security_opt: ["seccomp=docker/agave/seccomp.json", "no-new-privileges:true"]
+    healthcheck:
+      test:
+        - CMD
+        - bash
+        - -c
+        - >-
+          exec 3<>/dev/tcp/$$(hostname -i)/8899 &&
+          printf 'POST / HTTP/1.0\r\nContent-Type: application/json\r\nContent-Length: 45\r\n\r\n{"jsonrpc":"2.0","id":1,"method":"getHealth"}' >&3 &&
+          grep -q '"result":"ok"' <&3
+      interval: 2s
+      timeout: 5s
+      retries: 90
+
+  bootstrap:
+    <<: *tools
+    command: ["orchestra-lab", "bootstrap", "--state", "/state"]
+    volumes:
+      - state:/state
+      - btc-cookie:/btc-cookie:ro
+    depends_on:
+      bitcoind: { condition: service_healthy }
+      geth: { condition: service_healthy }
+      solana: { condition: service_healthy }
+
+  mesh:
+    <<: *tools
+    command:
+      - rpc-mesh
+      - serve
+      - --config=/state/mesh.json
+      - --host=0.0.0.0
+      - --port=8645
+      - --allow-host=mesh
+      - --allow-send
+    volumes:
+      - state:/state:ro
+      - btc-cookie:/btc-cookie:ro
+    networks: [chain, edge]
+    ports: ["127.0.0.1:8645:8645"]
+    depends_on:
+      bootstrap: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8645/health', timeout=4)"]
+      interval: 2s
+      timeout: 5s
+      retries: 60
+
+  indexer:
+    <<: *tools
+    command: ["indexer-lab", "sync", "--config=/state/indexer.json", "--follow", "--interval=1"]
+    volumes:
+      - state:/state:ro
+      - index:/index
+    depends_on:
+      mesh: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os, sys; sys.exit(not os.path.exists('/index/geth-dev.sqlite'))"]
+      interval: 2s
+      timeout: 5s
+      retries: 60
+
+  indexer-api:
+    <<: *tools
+    command:
+      - indexer-lab
+      - serve
+      - --db=/index/geth-dev.sqlite
+      - --host=0.0.0.0
+      - --port=8700
+      - --allow-host=indexer-api
+    volumes:
+      - index:/index
+    networks: [chain, edge]
+    ports: ["127.0.0.1:8700:8700"]
+    depends_on:
+      indexer: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8700/v1/health', timeout=4)"]
+      interval: 2s
+      timeout: 5s
+      retries: 60
+
+  demo:
+    <<: *tools
+    command: ["orchestra-lab", "demo"]
+    profiles: [demo]
+    depends_on:
+      mesh: { condition: service_healthy }
+      indexer-api: { condition: service_healthy }
+
+networks:
+  chain:
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.89.0.0/24
+  edge: {}
+
+volumes:
+  bitcoin-data:
+  btc-cookie:
+  geth-data:
+  solana-ledger:
+  state:
+  index:

@@ -1,0 +1,76 @@
+# rpc-mesh, with the bootstrap as its init container: it checks every node with
+# registry-lab's identity checks and writes the mesh config the server then reads.
+apiVersion: v1
+kind: Service
+metadata:
+  name: mesh
+spec:
+  selector: { app: mesh }
+  ports:
+    - { name: http, port: 8645, targetPort: 8645 }
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: mesh
+spec:
+  serviceName: mesh
+  replicas: 1
+  selector:
+    matchLabels: { app: mesh }
+  template:
+    metadata:
+      labels: { app: mesh }
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10002
+        fsGroup: 10002
+        seccompProfile: { type: RuntimeDefault }
+      initContainers:
+        - name: bootstrap
+          image: orchestra-lab/tools:0.1.0
+          imagePullPolicy: IfNotPresent
+          command: [orchestra-lab, bootstrap, --state=/state, --timeout=600]
+          env: &bitcoin-auth
+            - name: ORCHESTRA_BITCOIN_USER
+              valueFrom: { secretKeyRef: { name: bitcoind-rpc, key: user } }
+            - name: ORCHESTRA_BITCOIN_PASSWORD
+              valueFrom: { secretKeyRef: { name: bitcoind-rpc, key: password } }
+          securityContext: &locked
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: state, mountPath: /state }
+      containers:
+        - name: mesh
+          image: orchestra-lab/tools:0.1.0
+          imagePullPolicy: IfNotPresent
+          command:
+            - rpc-mesh
+            - serve
+            - --config=/state/mesh.json
+            - --host=0.0.0.0
+            - --port=8645
+            - --allow-host=mesh
+            - --allow-send
+          env: *bitcoin-auth
+          ports:
+            - { name: http, containerPort: 8645 }
+          readinessProbe:
+            exec:
+              command: [python, -c, "import urllib.request as u; u.urlopen('http://127.0.0.1:8645/health', timeout=4)"]
+            periodSeconds: 3
+            timeoutSeconds: 5
+          securityContext: *locked
+          volumeMounts:
+            - { name: state, mountPath: /state, readOnly: true }
+  volumeClaimTemplates:
+    - metadata:
+        name: state
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests: { storage: 64Mi }

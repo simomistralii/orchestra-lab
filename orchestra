@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# orchestra-lab, one command at a time.
+#
+#   ./orchestra demo     build, start everything, run the demo (the default)
+#   ./orchestra up       build and start everything, wait until healthy
+#   ./orchestra status   what rpc-mesh and indexer-lab say right now
+#   ./orchestra logs     follow every service's logs
+#   ./orchestra down     stop, keep the chains' data
+#   ./orchestra reset    stop and delete the chains' data (asks first)
+set -euo pipefail
+cd "$(dirname "$0")"
+
+compose() { docker compose "$@"; }
+
+up() {
+  compose up --detach --build --wait
+}
+
+case "${1:-demo}" in
+  up)
+    up
+    echo "rpc-mesh:    http://127.0.0.1:8645/{bitcoin-regtest,geth-dev,solana-local}"
+    echo "indexer-lab: http://127.0.0.1:8700/v1/health"
+    ;;
+  demo)
+    up
+    compose run --rm demo
+    ;;
+  status)
+    compose ps
+    python3 - <<'PY'
+import json, urllib.request
+opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+for url in ("http://127.0.0.1:8645/health", "http://127.0.0.1:8700/v1/health"):
+    try:
+        with opener.open(url, timeout=5) as answer:
+            print(url, json.dumps(json.load(answer), indent=2)[:2000])
+    except Exception as exc:  # noqa: BLE001
+        print(url, "not answering:", exc)
+PY
+    ;;
+  logs)
+    compose logs --follow
+    ;;
+  down)
+    compose down
+    ;;
+  reset)
+    read -r -p "Delete every chain's data, the index and the recorded Solana genesis? [y/N] " answer
+    [[ "$answer" == [yY] ]] && compose down --volumes
+    ;;
+  *)
+    sed -n '2,9p' "$0" >&2
+    exit 2
+    ;;
+esac

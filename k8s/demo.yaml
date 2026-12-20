@@ -1,0 +1,44 @@
+# kubectl -n orchestra-lab wait --for=condition=complete job/demo --timeout=15m
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: demo
+spec:
+  backoffLimit: 4
+  template:
+    metadata:
+      labels: { app: demo }
+    spec:
+      restartPolicy: OnFailure
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10002
+        seccompProfile: { type: RuntimeDefault }
+      initContainers:
+        - name: wait
+          image: orchestra-lab/tools:0.1.0
+          imagePullPolicy: IfNotPresent
+          command:
+            - python
+            - -c
+            - |
+              import time, urllib.request as u
+              for url in ("http://mesh:8645/health", "http://indexer-api:8700/v1/health"):
+                  for _ in range(600):
+                      try:
+                          u.urlopen(url, timeout=4); break
+                      except Exception:
+                          time.sleep(1)
+                  else:
+                      raise SystemExit(f"{url} never answered")
+          securityContext: &locked
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+      containers:
+        - name: demo
+          image: orchestra-lab/tools:0.1.0
+          imagePullPolicy: IfNotPresent
+          command: [orchestra-lab, demo]
+          securityContext: *locked

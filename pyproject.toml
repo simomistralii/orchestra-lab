@@ -1,0 +1,75 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "orchestra-lab"
+version = "0.1.0"
+description = "One command starts Bitcoin Core (regtest), geth --dev, a Solana test validator, rpc-mesh and indexer-lab, and a demo proves they all see the same transactions."
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Simo Ka" }]
+keywords = ["docker-compose", "kubernetes", "bitcoin", "ethereum", "solana", "regtest", "devnet", "indexer", "self-hosted"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Environment :: Console",
+  "Intended Audience :: Developers",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
+  "Topic :: System :: Distributed Computing",
+  "Typing :: Typed",
+]
+# The author's own labs, pinned to a commit. registry-lab and rpc-mesh are pinned
+# to the same commits indexer-lab pins, so pip sees one URL for each.
+dependencies = [
+  "registry-lab @ git+https://github.com/simomistralii/registry-lab@6573b0fcc4abae1d3576429b4b7ca771de4959e9",
+  "rpc-mesh @ git+https://github.com/simomistralii/rpc-mesh@20583d264b7b5fe32d250f83d67ae63b7eb9341e",
+  "indexer-lab @ git+https://github.com/simomistralii/indexer-lab@822daf2dd1f735e519d4693cd7f5795b3b9b78ea",
+]
+
+[project.optional-dependencies]
+fast = ["indexer-lab[fast] @ git+https://github.com/simomistralii/indexer-lab@822daf2dd1f735e519d4693cd7f5795b3b9b78ea"]
+dev = ["pytest>=8", "pyyaml>=6", "ruff", "mypy", "types-PyYAML"]
+
+[project.scripts]
+orchestra-lab = "orchestralab.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/simomistralii/orchestra-lab"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+orchestralab = ["py.typed"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM"]
+ignore = ["B905"]
+
+[tool.ruff.lint.per-file-ignores]
+"tools/*.py" = ["E402", "E501"]
+"tests/*.py" = ["E501"]
+
+[tool.mypy]
+python_version = "3.10"
+files = ["src/orchestralab"]
+disallow_untyped_defs = true
+no_implicit_optional = true
+warn_unused_ignores = true
+warn_redundant_casts = true

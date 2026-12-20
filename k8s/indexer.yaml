@@ -1,0 +1,79 @@
+# indexer-lab: sync and the read API in one pod, so both mount the same index.
+apiVersion: v1
+kind: Service
+metadata:
+  name: indexer-api
+spec:
+  selector: { app: indexer }
+  ports:
+    - { name: http, port: 8700, targetPort: 8700 }
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: indexer
+spec:
+  serviceName: indexer-api
+  replicas: 1
+  selector:
+    matchLabels: { app: indexer }
+  template:
+    metadata:
+      labels: { app: indexer }
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10002
+        fsGroup: 10002
+        seccompProfile: { type: RuntimeDefault }
+      initContainers:
+        - name: config
+          image: orchestra-lab/tools:0.1.0
+          imagePullPolicy: IfNotPresent
+          command: [orchestra-lab, bootstrap, --indexer-only, --state=/config]
+          securityContext: &locked
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: config, mountPath: /config }
+      containers:
+        - name: sync
+          image: orchestra-lab/tools:0.1.0
+          imagePullPolicy: IfNotPresent
+          command: [indexer-lab, sync, --config=/config/indexer.json, --follow, --interval=1]
+          securityContext: *locked
+          volumeMounts:
+            - { name: config, mountPath: /config, readOnly: true }
+            - { name: index, mountPath: /index }
+        - name: api
+          image: orchestra-lab/tools:0.1.0
+          imagePullPolicy: IfNotPresent
+          # Waits for the first batch: serve needs the index file to exist.
+          command:
+            - sh
+            - -c
+            - >-
+              until [ -f /index/geth-dev.sqlite ]; do sleep 1; done;
+              exec indexer-lab serve --db=/index/geth-dev.sqlite --host=0.0.0.0 --port=8700 --allow-host=indexer-api
+          ports:
+            - { name: http, containerPort: 8700 }
+          readinessProbe:
+            exec:
+              command: [python, -c, "import urllib.request as u; u.urlopen('http://127.0.0.1:8700/v1/health', timeout=4)"]
+            periodSeconds: 3
+            timeoutSeconds: 5
+          securityContext: *locked
+          volumeMounts:
+            - { name: index, mountPath: /index }
+      volumes:
+        - name: config
+          emptyDir: {}
+  volumeClaimTemplates:
+    - metadata:
+        name: index
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests: { storage: 1Gi }

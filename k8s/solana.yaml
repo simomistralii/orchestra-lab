@@ -1,0 +1,52 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: solana
+spec:
+  selector: { app: solana }
+  ports:
+    - { name: rpc, port: 8899, targetPort: 8899 }
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: solana
+spec:
+  serviceName: solana
+  replicas: 1
+  selector:
+    matchLabels: { app: solana }
+  template:
+    metadata:
+      labels: { app: solana }
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: solana
+          image: anzaxyz/agave:v3.1.14@sha256:79009453984ae55192f630622980de07fe4e444bc443cb4c7e29d6ac4fb1fdb8
+          imagePullPolicy: IfNotPresent
+          # The validator refuses 0.0.0.0, so it binds to the pod's address.
+          command: [bash, -c]
+          args:
+            - exec solana-test-validator --ledger /ledger --bind-address "$(hostname -i)" --rpc-port 8899 --quiet
+          ports:
+            - { name: rpc, containerPort: 8899 }
+          readinessProbe:
+            tcpSocket: { port: 8899 }
+            periodSeconds: 2
+          securityContext:
+            allowPrivilegeEscalation: false
+            # Agave needs io_uring, which the runtime's default seccomp profile
+            # blocks. compose.yaml uses a profile that adds only io_uring; a
+            # Localhost profile would need a file on every node, so here the
+            # validator's container alone runs without seccomp.
+            seccompProfile: { type: Unconfined }
+          volumeMounts:
+            - { name: ledger, mountPath: /ledger }
+  volumeClaimTemplates:
+    - metadata:
+        name: ledger
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests: { storage: 4Gi }

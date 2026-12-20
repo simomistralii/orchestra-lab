@@ -1,0 +1,16 @@
+# kubectl apply -k k8s/   (after the Secret: orchestra-lab k8s-secret | kubectl apply -f -)
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: orchestra-lab
+resources:
+  - namespace.yaml
+  - networkpolicy.yaml
+  - bitcoind.yaml
+  - geth.yaml
+  - solana.yaml
+  - mesh.yaml
+  - indexer.yaml
+  - demo.yaml
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: orchestra-lab

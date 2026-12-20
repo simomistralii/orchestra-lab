@@ -1,0 +1,23 @@
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: "/"
+    schedule:
+      interval: weekly
+    groups:
+      dev-tools:
+        patterns: ["pytest*", "pyyaml", "types-PyYAML", "ruff", "mypy"]
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+  # Base images in the Dockerfiles, and the node images in compose.yaml. A bump
+  # to compose.yaml alone fails `orchestra-lab lint` until k8s/ matches it.
+  - package-ecosystem: docker
+    directories: ["/docker/tools", "/docker/bitcoind"]
+    schedule:
+      interval: weekly
+  - package-ecosystem: docker-compose
+    directory: "/"
+    schedule:
+      interval: weekly
