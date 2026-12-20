@@ -21,3 +21,6 @@ updates:
     directory: "/"
     schedule:
       interval: weekly
+    ignore:
+      # built by this repo, not pulled from a registry
+      - dependency-name: "orchestra-lab/*"
