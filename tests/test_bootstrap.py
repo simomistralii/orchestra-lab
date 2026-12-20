@@ -89,11 +89,18 @@ def test_bootstrap_checks_every_node_and_writes_configs_rpc_mesh_and_indexer_lab
     from indexerlab.config import load as load_indexer_config
     from rpcmesh.config import load_config as load_mesh_config
 
+    raw = json.loads((state / "mesh.json").read_text())
+    assert raw["registry"] == str(state / "chains.json")  # identities come from the bundle, none inline
+    assert all(set(c) <= {"endpoints", "allow_nonlocal", "timeout", "cookie_file"} for c in raw["chains"].values())
+    assert json.loads((state / "chains.json").read_text())["format"] == "registry-lab/1"
     mesh = load_mesh_config(state / "mesh.json")
     assert sorted(mesh.chains) == ["bitcoin-regtest", "geth-dev", "solana-local"]
     sol = mesh.chains["solana-local"].info
-    assert [(c.method, c.expect) for c in sol.checks] == [("getGenesisHash", GENESIS_A)]
+    assert [(c.method, c.expect) for c in sol.identity_checks()] == [("getGenesisHash", GENESIS_A)]
+    btc = [(c.method, c.expect) for c in mesh.chains["bitcoin-regtest"].info.identity_checks()]
+    assert btc == [("getblockhash", REGTEST), ("getblockchaininfo", "regtest")]
     assert mesh.chains["geth-dev"].info.chain_id == 1337
+    assert "wrote" in text and "rpc-mesh reads registry-lab's own checks" in text
     assert mesh.chains["bitcoin-regtest"].cookie_file == str(tmp_path / "cookie")
 
     indexer = json.loads((state / "indexer.json").read_text())
@@ -146,6 +153,29 @@ def test_with_a_password_the_mesh_gets_the_variable_name_not_the_password(tmp_pa
     assert password not in text
     btc = json.loads(text)["chains"]["bitcoin-regtest"]
     assert btc["username"] == "orchestra" and btc["password_env"] == boot.PASSWORD_ENV and "cookie_file" not in btc
+
+
+def test_the_bundle_check_catches_rpc_mesh_reading_other_checks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import registrylab
+    from rpcmesh import chains
+
+    overlay = boot.write_overlay(tmp_path, GENESIS_A)
+    registry = registrylab.load(overlay)
+    real = chains.load_bundle
+
+    def drop_solana_genesis(path: Any) -> Any:
+        data = json.loads(Path(path).read_text())
+        for entry in data["chains"]:
+            if entry["key"] == "solana-local":
+                entry["genesis"] = None
+        Path(path).write_text(json.dumps(data))
+        return real(path)
+
+    monkeypatch.setattr(chains, "load_bundle", drop_solana_genesis)
+    with pytest.raises(RpcError, match="rpc-mesh reads other identity checks for solana-local"):
+        boot.write_bundle(registry, tmp_path / "chains.json", boot.Report())
 
 
 def test_nodes_from_env() -> None:

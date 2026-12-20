@@ -9,8 +9,11 @@ before rpc-mesh and indexer-lab start. It
 2. asks every node registry-lab's identity checks (``getblockhash 0`` and
    ``getblockchaininfo.chain`` for Bitcoin regtest, ``eth_chainId`` for geth,
    ``getGenesisHash`` for Solana), and refuses to go on if one fails;
-3. writes ``mesh.json`` for rpc-mesh and ``indexer.json`` for indexer-lab with
-   those same checks inline, so both keep asking them on every reconnect.
+3. exports that registry (``registry-lab export``'s format) to ``chains.json``,
+   reloads it the way rpc-mesh does and refuses to go on unless rpc-mesh derives
+   exactly registry-lab's checks from it, then writes ``mesh.json`` pointing
+   rpc-mesh at that bundle, and ``indexer.json`` for indexer-lab (which takes its
+   chain inline), so both keep asking the same checks on every reconnect.
 
 A solana-test-validator makes a new genesis for every new ledger, so its hash
 cannot be written down in advance. The first bootstrap records it (trust on
@@ -172,8 +175,8 @@ def write_overlay(state: Path, genesis: str) -> Path:
     return overlay
 
 
-def mesh_chain(chain: registrylab.Chain) -> dict[str, Any]:
-    """registry-lab's entry in the shape rpc-mesh's config takes inline, checks included."""
+def inline_chain(chain: registrylab.Chain) -> dict[str, Any]:
+    """registry-lab's entry in the inline shape indexer-lab's ``chain_info`` takes, checks included."""
     out: dict[str, Any] = {"family": chain.family, "name": chain.name, "network": chain.network}
     if chain.chain_id is not None:
         out["chain_id"] = chain.chain_id
@@ -186,37 +189,48 @@ def mesh_chain(chain: registrylab.Chain) -> dict[str, Any]:
     return out
 
 
-def mesh_config(registry: registrylab.Registry, nodes: Nodes) -> dict[str, Any]:
-    return {
-        "chains": {
-            "bitcoin-regtest": {
-                "chain": mesh_chain(registry.chain("bitcoin-regtest")),
-                "endpoints": [nodes.bitcoin],
-                "allow_nonlocal": True,
-                "timeout": 60,
-                **bitcoin_auth(nodes),
-            },
-            "geth-dev": {
-                "chain": mesh_chain(registry.chain("geth-dev")),
-                "endpoints": [nodes.geth],
-                "allow_nonlocal": True,
-                "timeout": 60,
-            },
-            "solana-local": {
-                "chain": mesh_chain(registry.chain("solana-local")),
-                "endpoints": [nodes.solana],
-                "allow_nonlocal": True,
-                "timeout": 60,
-            },
-        }
-    }
+CHAINS = ("bitcoin-regtest", "geth-dev", "solana-local")
+
+
+def _checks(checks: Any) -> list[tuple[str, tuple[Any, ...], str, str | None]]:
+    """Comparable form: a chain ID as a number (registry-lab writes 0x539, rpc-mesh 1337), hashes lower-case."""
+    out = []
+    for c in checks:
+        expect = str(int(str(c.expect), 0)) if c.method == "eth_chainId" else str(c.expect)
+        out.append((c.method, tuple(c.params), expect if c.method == "getGenesisHash" else expect.lower(), c.field))
+    return out
+
+
+def write_bundle(registry: registrylab.Registry, path: Path, report: Report) -> Path:
+    """``registry-lab export`` of the registry, and proof that rpc-mesh reads the same checks from it."""
+    from rpcmesh.chains import load_bundle
+
+    _write_json(path, registry.export())
+    loaded = load_bundle(path)
+    for key in CHAINS:
+        ours = _checks(registry.chain(key).identity_checks())
+        theirs = _checks(loaded.get(key).identity_checks())
+        if ours != theirs:
+            raise RpcError(f"rpc-mesh reads other identity checks for {key} from {path}: {theirs} != {ours}")
+    report.ok(f"wrote {path}: rpc-mesh reads registry-lab's own checks for {', '.join(CHAINS)}")
+    return path
+
+
+def mesh_config(bundle: Path, nodes: Nodes) -> dict[str, Any]:
+    """Endpoints and auth only: every chain's identity comes from registry-lab's exported bundle."""
+    endpoints = {"bitcoin-regtest": nodes.bitcoin, "geth-dev": nodes.geth, "solana-local": nodes.solana}
+    chains: dict[str, Any] = {}
+    for key in CHAINS:
+        chains[key] = {"endpoints": [endpoints[key]], "allow_nonlocal": True, "timeout": 60}
+    chains["bitcoin-regtest"].update(bitcoin_auth(nodes))
+    return {"registry": str(bundle), "chains": chains}
 
 
 def indexer_config(registry: registrylab.Registry, nodes: Nodes, database: str) -> dict[str, Any]:
     """indexer-lab reads geth through the mesh, which serves it at <mesh>/geth-dev."""
     return {
         "chain": "geth-dev",
-        "chain_info": mesh_chain(registry.chain("geth-dev")),
+        "chain_info": inline_chain(registry.chain("geth-dev")),
         "endpoints": [f"{nodes.mesh}/geth-dev"],
         "database": database,
         # geth will not trace block 0 ("genesis is not traceable"), and it holds no transactions.
@@ -240,7 +254,8 @@ def bootstrap(state: Path, nodes: Nodes, *, timeout: float = 180.0, reset_solana
     check_identity(bitcoin_client(nodes), registry.chain("bitcoin-regtest"), report)
     check_identity(Client(nodes.geth), registry.chain("geth-dev"), report)
     check_identity(Client(nodes.solana), registry.chain("solana-local"), report)
-    _write_json(state / "mesh.json", mesh_config(registry, nodes))
+    bundle = write_bundle(registry, state / "chains.json", report)
+    _write_json(state / "mesh.json", mesh_config(bundle, nodes))
     _write_json(state / "indexer.json", indexer_config(registry, nodes, "/index/geth-dev.sqlite"))
     report.ok(f"wrote {state / 'mesh.json'} and {state / 'indexer.json'}")
     return report

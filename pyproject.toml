@@ -30,12 +30,12 @@ classifiers = [
 # to the same commits indexer-lab pins, so pip sees one URL for each.
 dependencies = [
   "registry-lab @ git+https://github.com/simomistralii/registry-lab@6573b0fcc4abae1d3576429b4b7ca771de4959e9",
-  "rpc-mesh @ git+https://github.com/simomistralii/rpc-mesh@20583d264b7b5fe32d250f83d67ae63b7eb9341e",
-  "indexer-lab @ git+https://github.com/simomistralii/indexer-lab@822daf2dd1f735e519d4693cd7f5795b3b9b78ea",
+  "rpc-mesh @ git+https://github.com/simomistralii/rpc-mesh@138f90498bc146569890b5ecb8268ab19f7a78eb",
+  "indexer-lab @ git+https://github.com/simomistralii/indexer-lab@cefd22fbb19fa5bd7347b8d5f89d458383032c2a",
 ]
 
 [project.optional-dependencies]
-fast = ["indexer-lab[fast] @ git+https://github.com/simomistralii/indexer-lab@822daf2dd1f735e519d4693cd7f5795b3b9b78ea"]
+fast = ["indexer-lab[fast] @ git+https://github.com/simomistralii/indexer-lab@cefd22fbb19fa5bd7347b8d5f89d458383032c2a"]
 dev = ["pytest>=8", "pyyaml>=6", "ruff", "mypy", "types-PyYAML"]
 
 [project.scripts]
