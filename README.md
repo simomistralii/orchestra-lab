@@ -81,7 +81,7 @@ them, the index, and the Solana genesis recorded on first start.
 | service | what it is | image | network | published |
 | --- | --- | --- | --- | --- |
 | `bitcoind` | Bitcoin Core, regtest | built here: Bitcoin Core 32.1 release, SHA-256 checked, on Debian | chain | – |
-| `geth` | geth --dev, chain ID 1337, archive | `ethereum/client-go:v1.17.11` @ `737481a9112b…` (published by the go-ethereum team) | chain | – |
+| `geth` | geth --dev, chain ID 1337, archive | `ethereum/client-go:v1.17.12` @ `0574f31f1fa9…` (published by the go-ethereum team) | chain | – |
 | `solana` | Agave's solana-test-validator | `anzaxyz/agave:v3.1.14` @ `79009453984a…` (published by Anza, the Agave validator's maintainers) | chain | – |
 | `bootstrap` | checks each node with registry-lab, writes the configs, exits | built here: the labs on Python's official image | chain | – |
 | `mesh` | rpc-mesh: one URL per chain, identity and health checks | built here: the labs on Python's official image | chain, edge | `127.0.0.1:8645` |
