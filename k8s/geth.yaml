@@ -27,7 +27,7 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: geth
-          image: ethereum/client-go:v1.17.11@sha256:737481a9112bf727fb90956f008ffc8d2e014cd27e436b2561b1d77815f358b1
+          image: ethereum/client-go:v1.17.12@sha256:0574f31f1fa9b8327b59eea5ec347c4d3e9ea9ec63e958c8ed0c7a2c9d0a31e2
           imagePullPolicy: IfNotPresent
           args:
             - --dev
